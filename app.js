@@ -53,9 +53,11 @@ function loadStoredValue(key, fallback) {
 const cart = new Map();
 const favorites = new Set();
 let activeCategory = "All";
+let activeBrand = "All";
 let searchTerm = "";
 let promoApplied = false;
 let wishlistOnly = false;
+let dealsOnly = false;
 let sortOrder = "featured";
 let maxPrice = Infinity;
 let toastTimeout;
@@ -66,12 +68,77 @@ let currentUser = null;
 let authMode = "login";
 let adminProducts = [];
 let editingProductId = "";
+let activeHeroSlide = 0;
+
+const heroSlides = [
+  {
+    kicker: "The NovaShop edit · New-season favorites",
+    titleHtml: "A fresh take on<br /><em>what you love.</em>",
+    description: "Standout fashion, beauty, tech and home finds—selected to make the everyday feel exceptional.",
+    ctaText: "Discover your favorites",
+    category: "All",
+    image: "photo-1490481651871-ab68de25d43d"
+  },
+  {
+    kicker: "Beauty & skincare · Daily rituals",
+    titleHtml: "Calm glow for<br /><em>every morning.</em>",
+    description: "Gentle serums, soft matte colour and signature scents curated for effortless everyday care.",
+    ctaText: "Shop beauty edit",
+    category: "Beauty",
+    image: "photo-1556229010-6c3f2c9ca5f8"
+  },
+  {
+    kicker: "Smart tech · Built for focus",
+    titleHtml: "Sound and craft<br /><em>in harmony.</em>",
+    description: "Wireless headphones, compact keyboards and pocket audio designed to elevate your workspace.",
+    ctaText: "Explore tech finds",
+    category: "Tech",
+    image: "photo-1505740420928-5e560c06d30e"
+  },
+  {
+    kicker: "Home & living · Warm textures",
+    titleHtml: "Objects made to<br /><em>stay awhile.</em>",
+    description: "Sculptural ceramics, warm table lamps and cedar candles for spaces that feel unmistakably yours.",
+    ctaText: "Browse home & living",
+    category: "Home",
+    image: "photo-1507473885765-e6ed057f782c"
+  }
+];
+
+const infoTopics = {
+  about: {
+    title: "About NovaShop",
+    body: "<p>NovaShop curates everyday essentials across fashion, beauty, tech, home, and accessories with a focus on thoughtful design and honest value.</p><p>In local demo mode, you can browse the bundled catalog, manage a persistent browser bag, register customer accounts, and test end-to-end checkout without connecting a payment gateway.</p>"
+  },
+  faqs: {
+    title: "Frequently asked questions",
+    body: "<p><strong>How do I apply a promo code?</strong><br />Enter <code>NOVA10</code> in the shopping bag promo box for 10% off your subtotal.</p><p><strong>When do I qualify for free shipping?</strong><br />Orders with a subtotal of ₹999 or more ship free automatically; smaller orders have a flat ₹99 shipping fee.</p><p><strong>How can I track an order?</strong><br />Open <em>My orders</em> from the sidebar to check order status and payment status at any time.</p>"
+  },
+  shipping: {
+    title: "Shipping & returns",
+    body: "<p><strong>Complimentary delivery:</strong> Free standard shipping on orders of ₹999 and above. Orders below ₹999 carry a ₹99 delivery fee.</p><p><strong>Easy 30-day returns:</strong> Unopened or unworn items in original packaging are eligible for return within 30 days of delivery. Contact <a href=\"mailto:hello@novashop.example\">hello@novashop.example</a> for return assistance.</p>"
+  },
+  refunds: {
+    title: "Refund policy",
+    body: "<p>NovaShop demo orders record payment status as <em>not started</em> and do not collect or charge any card or UPI details.</p><p>When an administrator cancels a placed or processing order in the Admin Dashboard, reserved product stock is automatically restored.</p>"
+  },
+  privacy: {
+    title: "Privacy policy",
+    body: "<p>NovaShop stores only the delivery details, account credentials (as salted scrypt hashes), and order records needed to operate the storefront.</p><p>Session cookies are HttpOnly and SameSite=Lax. In local demo mode, accounts, orders, and newsletter sign-ups stay in server memory until restart.</p>"
+  },
+  contact: {
+    title: "Contact us",
+    body: "<p>Have a question about an order, product stock, or your account? Reach our support team at <a href=\"mailto:hello@novashop.example\">hello@novashop.example</a>.</p><p>In-store demo tip: signed-in customers keep order history across browsers, while guest orders are tied to your browser cookie.</p>"
+  }
+};
 
 const bestGrid = document.getElementById("best-product-grid");
 const recommendedGrid = document.getElementById("recommended-product-grid");
 const cartItems = document.getElementById("cart-items");
 const cartEmpty = document.getElementById("cart-empty");
 const cartSummary = document.getElementById("cart-summary");
+const cartRecommendations = document.getElementById("cart-recommendations");
+const cartRecommendationItems = document.getElementById("cart-recommendation-items");
 const toast = document.getElementById("toast");
 const imageFallback = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480"><rect width="640" height="480" fill="#f1edf7"/><path d="M250 205h140l10 120H240l10-120Z" fill="none" stroke="#b9aacd" stroke-width="8"/><path d="M280 205v-35a40 40 0 0 1 80 0v35" fill="none" stroke="#b9aacd" stroke-width="8" stroke-linecap="round"/><text x="320" y="380" text-anchor="middle" fill="#8e7aa8" font-family="Arial,sans-serif" font-size="26">NovaShop</text></svg>')}`;
 
@@ -115,11 +182,125 @@ function saveCart() {
   return cartSaveQueue;
 }
 
+function populateBrandFilter(brandList) {
+  const select = document.getElementById("brand-filter");
+  const pillsContainer = document.getElementById("brand-pills");
+  const brandCounts = new Map();
+  for (const product of products) {
+    const brandName = String(product.brand || "").trim();
+    if (brandName) brandCounts.set(brandName, (brandCounts.get(brandName) || 0) + 1);
+  }
+  const brands = [...new Set([
+    ...(Array.isArray(brandList) ? brandList.map((brand) => String(brand || "").trim()).filter(Boolean) : []),
+    ...brandCounts.keys()
+  ])].sort();
+  if (activeBrand !== "All" && !brands.includes(activeBrand)) activeBrand = "All";
+  if (select) {
+    select.innerHTML = [
+      `<option value="All">All brands (${products.length})</option>`,
+      ...brands.map((brand) => {
+        const count = brandCounts.get(brand) || 0;
+        return `<option value="${escapeHtml(brand)}">${escapeHtml(brand)}${count ? ` (${count})` : ""}</option>`;
+      })
+    ].join("");
+    select.value = activeBrand;
+  }
+  if (pillsContainer) {
+    pillsContainer.innerHTML = [
+      `<button type="button" class="brand-pill${activeBrand === "All" ? " active" : ""}" data-brand-pill="All">All brands</button>`,
+      ...brands.map((brand) => `<button type="button" class="brand-pill${activeBrand === brand ? " active" : ""}" data-brand-pill="${escapeHtml(brand)}">${escapeHtml(brand)}</button>`)
+    ].join("");
+  }
+  updateBrandSelectionUi();
+}
+
+function updateBrandSelectionUi() {
+  const brandSelect = document.getElementById("brand-filter");
+  const priceSelect = document.getElementById("price-filter");
+  const sortSelect = document.getElementById("sort-select");
+  if (brandSelect) {
+    brandSelect.value = activeBrand;
+    brandSelect.classList.toggle("is-active", activeBrand !== "All");
+  }
+  if (priceSelect) {
+    priceSelect.classList.toggle("is-active", maxPrice !== Infinity);
+  }
+  if (sortSelect) {
+    sortSelect.value = sortOrder;
+    sortSelect.classList.toggle("is-active", sortOrder !== "featured");
+  }
+  document.querySelectorAll("[data-brand-pill]").forEach((pill) => {
+    pill.classList.toggle("active", pill.dataset.brandPill === activeBrand);
+  });
+}
+
+function resetCatalogFilters({
+  category = "All",
+  brand = "All",
+  sort = "featured",
+  wishlist = false,
+  deals = false
+} = {}) {
+  activeCategory = category;
+  activeBrand = brand;
+  searchTerm = "";
+  wishlistOnly = wishlist;
+  dealsOnly = deals;
+  sortOrder = sort;
+  maxPrice = Infinity;
+  document.getElementById("search-input").value = "";
+  document.getElementById("sort-select").value = sortOrder;
+  document.getElementById("price-filter").value = "all";
+  updateBrandSelectionUi();
+  document.querySelectorAll(".category-item").forEach((item) => item.classList.toggle("selected", item.dataset.category === activeCategory));
+  renderProducts();
+}
+
+function renderDbStatusPill(health, isDemo) {
+  const pill = document.getElementById("db-status-pill");
+  if (!pill) return;
+  pill.hidden = false;
+  pill.classList.remove("is-connected", "is-demo", "is-offline");
+  if (isDemo || health?.mode === "local-demo") {
+    pill.classList.add("is-demo");
+    pill.innerHTML = '<i></i> Demo mode';
+    pill.title = "Running with bundled sample data (local demo mode)";
+  } else if (health?.database === "connected") {
+    pill.classList.add("is-connected");
+    pill.innerHTML = '<i></i> MongoDB live';
+    pill.title = "Connected to MongoDB Atlas";
+  } else {
+    pill.classList.add("is-offline");
+    pill.innerHTML = '<i></i> DB offline';
+    pill.title = health?.diagnostic || "MongoDB connection unavailable";
+  }
+}
+
+async function refreshCatalog() {
+  const [catalogResponse, brandsResponse] = await Promise.all([
+    fetch("/api/products"),
+    fetch("/api/brands").catch(() => null)
+  ]);
+  const updatedProducts = await readJsonResponse(catalogResponse);
+  if (!Array.isArray(updatedProducts)) throw new Error("The product catalog response is invalid.");
+  products = updatedProducts;
+  const brandList = brandsResponse?.ok ? await brandsResponse.json().catch(() => null) : null;
+  populateBrandFilter(brandList);
+  renderProducts();
+  renderCart();
+}
+
 async function initializeApp() {
   try {
-    const response = await fetch("/api/products");
+    const [response, brandsResponse, healthResponse] = await Promise.all([
+      fetch("/api/products"),
+      fetch("/api/brands").catch(() => null),
+      fetch("/api/health").catch(() => null)
+    ]);
     localDemo = response.headers.get("X-NovaShop-Mode") === "local-demo";
     document.getElementById("demo-mode-notice").hidden = !localDemo;
+    const health = healthResponse ? await healthResponse.json().catch(() => null) : null;
+    renderDbStatusPill(health, localDemo);
     products = await readJsonResponse(response);
     if (!Array.isArray(products)) throw new Error("The product catalog response is invalid.");
     if (products.length === 0) {
@@ -130,10 +311,12 @@ async function initializeApp() {
       return;
     }
     catalogState = "ready";
+    const brandList = brandsResponse?.ok ? await brandsResponse.json().catch(() => null) : null;
+    populateBrandFilter(brandList);
   } catch (error) {
     catalogState = "unavailable";
     console.error("Unable to load the product catalog.", error);
-    bestGrid.innerHTML = `<div class="empty-results" role="alert">The product catalog could not be loaded. ${escapeHtml(error.message)} Refresh the page after resolving the database connection.</div>`;
+    bestGrid.innerHTML = `<div class="empty-results" role="alert">The product catalog could not be loaded. ${escapeHtml(error.message)} <button class="text-link" id="catalog-retry" type="button">Retry connection</button></div>`;
     recommendedGrid.innerHTML = "";
     document.getElementById("results-count").textContent = "Catalog unavailable";
     return;
@@ -234,9 +417,12 @@ function adminProductRow(product) {
 
 function adminOrderRow(order) {
   const customer = order.customer?.fullName || "Guest checkout";
+  const itemSummary = Array.isArray(order.items) && order.items.length
+    ? ` · ${order.items.map((item) => `${item.name} × ${item.quantity}`).join(", ")}`
+    : "";
   return `<article class="admin-row admin-order-row">
-    <div><strong>${escapeHtml(order.orderNumber)}</strong><span>${escapeHtml(customer)} · ${currency(order.total)} · Payment ${escapeHtml(order.paymentStatus || "not_started")}</span></div>
-    <label>Status<select data-order-status="${escapeHtml(order.orderNumber)}">
+    <div><strong>${escapeHtml(order.orderNumber)}</strong><span>${escapeHtml(customer)} · ${currency(order.total)} · Payment ${escapeHtml(order.paymentStatus || "not_started")}${escapeHtml(itemSummary)}</span></div>
+    <label>Status<select data-order-status="${escapeHtml(order.orderNumber)}" data-previous-status="${escapeHtml(order.status)}">
       ${["placed", "processing", "shipped", "delivered", "cancelled"].map((status) => `<option value="${status}"${order.status === status ? " selected" : ""}>${status}</option>`).join("")}
     </select></label>
   </article>`;
@@ -292,14 +478,18 @@ function openProductEditor(product) {
   form.scrollIntoView({ behavior: "smooth", block: "center" });
 }
 
-function productCard(product) {
+function productCard(product, index = 0) {
   const favorite = favorites.has(product.id);
   const colorDots = (Array.isArray(product.colors) ? product.colors : []).filter((color) => /^#[\da-f]{3,8}$/i.test(color)).map((color) => `<span class="color-dot" style="background:${color}" aria-hidden="true"></span>`).join("");
   const soldOut = !Number.isInteger(product.stock) || product.stock < 1;
-  return `<article class="product-card">
+  const badgeMarkup = product.badge ? `<span class="sale-badge">${escapeHtml(product.badge)}</span>` : "";
+  const oldPriceMarkup = Number(product.oldPrice) > Number(product.price)
+    ? `<span class="product-old-price">${currency(product.oldPrice)}</span>`
+    : "";
+  return `<article class="product-card" style="--stagger:${Math.min(index, 7)}">
     <div class="product-image-wrap">
       <img class="product-image" src="${imageUrl(escapeHtml(product.image))}" alt="${escapeHtml(product.name)}" loading="lazy" />
-      <span class="sale-badge">${escapeHtml(product.badge)}</span>
+      ${badgeMarkup}
       <button class="quick-view-trigger" data-quick-view="${escapeHtml(product.id)}" type="button">Quick view</button>
       <button class="favorite-button${favorite ? " is-favorite" : ""}" data-favorite="${escapeHtml(product.id)}" aria-label="${favorite ? "Remove from" : "Add to"} wishlist" aria-pressed="${favorite}">
         <span class="icon" data-icon="heart"><svg viewBox="0 0 24 24" aria-hidden="true">${icons.heart}</svg></span>
@@ -309,7 +499,7 @@ function productCard(product) {
       <span class="product-brand">${escapeHtml(product.brand)}</span>
       <h3 class="product-name">${escapeHtml(product.name)}</h3>
       <span class="stock-status ${soldOut ? "out-of-stock" : product.stock < 6 ? "low-stock" : ""}">${soldOut ? "Out of stock" : product.stock < 6 ? `Only ${product.stock} left` : "In stock"}</span>
-      <div class="product-price-line"><span class="product-price">${currency(product.price)}</span><span class="product-old-price">${currency(product.oldPrice)}</span></div>
+      <div class="product-price-line"><span class="product-price">${currency(product.price)}</span>${oldPriceMarkup}</div>
       <div class="product-rating"><span class="rating-star">★</span><strong>${escapeHtml(product.rating)}</strong><span>(${escapeHtml(product.reviews)} reviews)</span></div>
       <div class="product-card-footer"><span class="color-dots">${colorDots}</span><button class="add-to-cart" data-add="${escapeHtml(product.id)}" aria-label="Add ${escapeHtml(product.name)} to bag" ${soldOut ? "disabled" : ""}><span class="icon" data-icon="plus"><svg viewBox="0 0 24 24" aria-hidden="true">${icons.plus}</svg></span></button></div>
     </div>
@@ -318,28 +508,51 @@ function productCard(product) {
 
 function renderProducts() {
   if (catalogState !== "ready") return;
+  updateBrandSelectionUi();
   const matching = products.filter((product) => {
+    const productBrand = String(product.brand || "").trim();
+    const productPrice = Number(product.price);
+    const productOldPrice = Number(product.oldPrice);
     const categoryMatches = activeCategory === "All" || product.category === activeCategory;
-    const searchable = `${product.name} ${product.brand} ${product.category}`.toLowerCase();
-    return categoryMatches && searchable.includes(searchTerm) && (product.price <= maxPrice || maxPrice === Infinity) && (!wishlistOnly || favorites.has(product.id));
+    const brandMatches = activeBrand === "All" || productBrand === activeBrand;
+    const dealsMatch = !dealsOnly || productPrice < productOldPrice;
+    const searchable = `${product.name} ${productBrand} ${product.category}`.toLowerCase();
+    const priceMatches = maxPrice === Infinity || (Number.isFinite(productPrice) && productPrice <= maxPrice);
+    return categoryMatches && brandMatches && dealsMatch && searchable.includes(searchTerm) && priceMatches && (!wishlistOnly || favorites.has(product.id));
   });
-  if (sortOrder === "price-low") matching.sort((a, b) => a.price - b.price);
-  if (sortOrder === "price-high") matching.sort((a, b) => b.price - a.price);
-  if (sortOrder === "rating") matching.sort((a, b) => Number(b.rating) - Number(a.rating));
+  if (sortOrder === "bestsellers") matching.sort((a, b) => Number(b.reviews) - Number(a.reviews) || Number(b.rating) - Number(a.rating));
+  if (sortOrder === "price-low") matching.sort((a, b) => Number(a.price) - Number(b.price));
+  if (sortOrder === "price-high") matching.sort((a, b) => Number(b.price) - Number(a.price));
+  if (sortOrder === "rating") matching.sort((a, b) => Number(b.rating) - Number(a.rating) || Number(b.reviews) - Number(a.reviews));
   const firstSet = matching.slice(0, 4);
   const secondSet = matching.slice(4);
-  bestGrid.innerHTML = firstSet.length ? firstSet.map(productCard).join("") : '<div class="empty-results">No products match that search. Try another name or category.</div>';
-  recommendedGrid.innerHTML = secondSet.map(productCard).join("");
+  bestGrid.innerHTML = firstSet.length ? firstSet.map((product, index) => productCard(product, index)).join("") : '<div class="empty-results">No products match those filters. Try another brand, price, or category.</div>';
+  recommendedGrid.innerHTML = secondSet.map((product, index) => productCard(product, index)).join("");
   document.getElementById("new-arrivals").hidden = secondSet.length === 0;
   document.getElementById("wishlist-count").textContent = favorites.size;
-  document.getElementById("results-count").textContent = `${matching.length} ${matching.length === 1 ? "find" : "finds"}${activeCategory !== "All" ? ` in ${activeCategory}` : ""}${wishlistOnly ? " in your wishlist" : ""}`;
+  const sortLabels = {
+    bestsellers: "best sellers",
+    "price-low": "price: low to high",
+    "price-high": "price: high to low",
+    rating: "top rated"
+  };
+  const labels = [
+    `${matching.length} ${matching.length === 1 ? "find" : "finds"}`,
+    activeCategory !== "All" ? `in ${activeCategory}` : "",
+    activeBrand !== "All" ? `by ${activeBrand}` : "",
+    maxPrice !== Infinity ? `up to ${currency(maxPrice)}` : "",
+    sortLabels[sortOrder] || "",
+    dealsOnly ? "on sale" : "",
+    wishlistOnly ? "in your wishlist" : ""
+  ].filter(Boolean);
+  document.getElementById("results-count").textContent = labels.join(" · ");
 }
 
 function renderCart() {
   const entries = [...cart.entries()].filter(([, quantity]) => quantity > 0);
   const itemCount = entries.reduce((total, [, quantity]) => total + quantity, 0);
   const subtotal = entries.reduce((total, [id, quantity]) => total + (products.find((product) => product.id === id)?.price || 0) * quantity, 0);
-  const discount = promoApplied ? subtotal * .1 : 0;
+  const discount = promoApplied ? Math.round(subtotal * 0.1) : 0;
   const shippingFee = subtotal === 0 || subtotal >= 999 ? 0 : 99;
   localStorage.setItem("novashop-cart", JSON.stringify(Object.fromEntries(entries)));
 
@@ -349,28 +562,44 @@ function renderCart() {
   document.getElementById("clear-cart").style.visibility = itemCount ? "visible" : "hidden";
   cartItems.innerHTML = entries.map(([id, quantity]) => {
     const product = products.find((item) => item.id === id);
+    const maxAllowed = Math.min(99, Number.isInteger(product?.stock) ? product.stock : 0);
     return `<article class="cart-item">
       <img class="cart-item-image" src="${imageUrl(escapeHtml(product?.image), 180)}" alt="${escapeHtml(product?.name || id)}" />
       <div class="cart-item-details">
         <div class="cart-item-top"><div><h3 class="cart-item-name">${escapeHtml(product?.name || id)}</h3><span class="cart-item-variant">${escapeHtml(product?.brand || "")}</span></div><button class="remove-item" data-remove="${escapeHtml(id)}" aria-label="Remove ${escapeHtml(product?.name || id)}"><span class="icon" data-icon="trash"><svg viewBox="0 0 24 24" aria-hidden="true">${icons.trash}</svg></span></button></div>
-        <div class="cart-item-price">${currency(product.price)}</div>
-        <div class="quantity-control"><button data-quantity="${escapeHtml(id)}" data-change="-1" aria-label="Decrease quantity">−</button><span>${quantity}</span><button data-quantity="${escapeHtml(id)}" data-change="1" aria-label="Increase quantity">+</button></div>
+        <div class="cart-item-price">${currency(product?.price || 0)}</div>
+        <div class="quantity-control"><button data-quantity="${escapeHtml(id)}" data-change="-1" aria-label="Decrease quantity" ${quantity <= 1 ? "disabled" : ""}>−</button><span>${quantity}</span><button data-quantity="${escapeHtml(id)}" data-change="1" aria-label="Increase quantity" ${quantity >= maxAllowed ? "disabled" : ""}>+</button></div>
       </div>
     </article>`;
   }).join("");
   document.getElementById("subtotal").textContent = currency(subtotal);
   document.getElementById("discount").textContent = `−${currency(discount)}`;
   document.getElementById("shipping").textContent = shippingFee ? currency(shippingFee) : "Free";
+  const progressRatio = Math.min(100, Math.round((subtotal / 999) * 100));
   document.getElementById("shipping-progress").textContent = subtotal === 0
     ? ""
     : subtotal >= 999
-      ? "Free delivery unlocked"
+      ? "Free delivery unlocked ✓"
       : `Add ${currency(999 - subtotal)} for free delivery`;
-  document.getElementById("shipping-progress").hidden = subtotal === 0;
+  document.getElementById("shipping-progress-wrap").hidden = subtotal === 0;
+  document.getElementById("shipping-progress-fill").style.width = `${progressRatio}%`;
   document.getElementById("total").textContent = currency(subtotal - discount + shippingFee);
   document.getElementById("checkout-total").textContent = currency(subtotal - discount + shippingFee);
   document.getElementById("discount-line").classList.toggle("visible", promoApplied && subtotal > 0);
   document.getElementById("checkout-button").disabled = itemCount === 0;
+  renderCartRecommendations();
+}
+
+function renderCartRecommendations() {
+  const recommendations = products
+    .filter((product) => product.stock > 0 && !cart.has(product.id))
+    .slice(0, 2);
+  cartRecommendations.hidden = recommendations.length === 0;
+  cartRecommendationItems.innerHTML = recommendations.map((product) => `<div class="mini-product">
+    <img src="${imageUrl(escapeHtml(product.image), 180)}" alt="${escapeHtml(product.name)}" />
+    <div><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.brand)} · ${currency(product.price)}</small></div>
+    <button class="mini-add" data-add="${escapeHtml(product.id)}" aria-label="Add ${escapeHtml(product.name)} to bag">+</button>
+  </div>`).join("");
 }
 
 function showToast(message) {
@@ -394,9 +623,13 @@ async function showQuickView(productId) {
     if (activeQuickProductId !== productId) return;
     const colors = (Array.isArray(product.colors) ? product.colors : [])
       .filter((color) => /^#[\da-f]{3,8}$/i.test(color))
-      .map((color) => `<span class="color-dot" style="background:${color}" aria-hidden="true"></span>`).join("");
+      .map((color, index) => `<button type="button" class="color-dot${index === 0 ? " selected" : ""}" data-swatch="${escapeHtml(color)}" style="background:${color}" aria-label="Color ${escapeHtml(color)}" aria-pressed="${index === 0}"></button>`).join("");
     const inStock = Number.isInteger(product.stock) && product.stock > 0;
-    content.innerHTML = `<img class="quick-view-image" src="${imageUrl(escapeHtml(product.image), 720)}" alt="${escapeHtml(product.name)}" /><div class="quick-view-details"><span class="product-brand">${escapeHtml(product.brand)} · ${escapeHtml(product.category)}</span><h2 id="quick-view-name">${escapeHtml(product.name)}</h2><div class="quick-view-rating"><span class="rating-star">★</span> ${escapeHtml(product.rating)} <span>(${escapeHtml(product.reviews)} reviews)</span></div><div class="stock-status ${inStock ? "" : "out-of-stock"}">${inStock ? `${product.stock} in stock` : "Currently unavailable"}</div><div class="product-price-line"><span class="product-price">${currency(product.price)}</span><span class="product-old-price">${currency(product.oldPrice)}</span><span class="sale-badge">${escapeHtml(product.badge)} OFF</span></div><p>${escapeHtml(product.description || `${product.name} by ${product.brand}, selected for everyday quality and comfort.`)}</p><div class="quick-view-colors"><strong>Available colors</strong><span class="color-dots">${colors || "—"}</span></div><button class="checkout-button" data-add="${escapeHtml(product.id)}" ${inStock ? "" : "disabled"}>${inStock ? `Add to bag · ${currency(product.price)}` : "Out of stock"} <span>→</span></button></div>`;
+    const badgeMarkup = product.badge ? `<span class="sale-badge">${escapeHtml(product.badge)} OFF</span>` : "";
+    const oldPriceMarkup = Number(product.oldPrice) > Number(product.price)
+      ? `<span class="product-old-price">${currency(product.oldPrice)}</span>`
+      : "";
+    content.innerHTML = `<img class="quick-view-image" src="${imageUrl(escapeHtml(product.image), 720)}" alt="${escapeHtml(product.name)}" /><div class="quick-view-details"><span class="product-brand">${escapeHtml(product.brand)} · ${escapeHtml(product.category)}</span><h2 id="quick-view-name">${escapeHtml(product.name)}</h2><div class="quick-view-rating"><span class="rating-star">★</span> ${escapeHtml(product.rating)} <span>(${escapeHtml(product.reviews)} reviews)</span></div><div class="stock-status ${inStock ? "" : "out-of-stock"}">${inStock ? `${product.stock} in stock` : "Currently unavailable"}</div><div class="product-price-line"><span class="product-price">${currency(product.price)}</span>${oldPriceMarkup}${badgeMarkup}</div><p>${escapeHtml(product.description || `${product.name} by ${product.brand}, selected for everyday quality and comfort.`)}</p><div class="quick-view-colors"><strong>Available colors</strong><span class="color-dots">${colors || "—"}</span></div><button class="checkout-button" data-add="${escapeHtml(product.id)}" ${inStock ? "" : "disabled"}>${inStock ? `Add to bag · ${currency(product.price)}` : "Out of stock"} <span>→</span></button></div>`;
   } catch (error) {
     if (activeQuickProductId === productId) content.innerHTML = `<p class="empty-results" role="alert">Product details are unavailable. ${escapeHtml(error.message)}</p>`;
   }
@@ -404,6 +637,12 @@ async function showQuickView(productId) {
 
 document.getElementById("search-input").addEventListener("input", (event) => {
   searchTerm = event.target.value.trim().toLowerCase();
+  renderProducts();
+});
+
+document.getElementById("brand-filter").addEventListener("change", (event) => {
+  activeBrand = event.target.value;
+  wishlistOnly = false;
   renderProducts();
 });
 
@@ -417,18 +656,7 @@ document.getElementById("price-filter").addEventListener("change", (event) => {
   renderProducts();
 });
 
-document.getElementById("clear-filters").addEventListener("click", () => {
-  activeCategory = "All";
-  searchTerm = "";
-  wishlistOnly = false;
-  sortOrder = "featured";
-  maxPrice = Infinity;
-  document.getElementById("search-input").value = "";
-  document.getElementById("sort-select").value = sortOrder;
-  document.getElementById("price-filter").value = "all";
-  document.querySelectorAll(".category-item").forEach((item) => item.classList.toggle("selected", item.dataset.category === "All"));
-  renderProducts();
-});
+document.getElementById("clear-filters").addEventListener("click", () => resetCatalogFilters());
 
 document.querySelectorAll(".category-item").forEach((button) => {
   button.addEventListener("click", () => {
@@ -440,6 +668,13 @@ document.querySelectorAll(".category-item").forEach((button) => {
 });
 
 document.addEventListener("click", (event) => {
+  const retryButton = event.target.closest("#catalog-retry");
+  if (retryButton) {
+    retryButton.disabled = true;
+    retryButton.textContent = "Retrying…";
+    void initializeApp();
+    return;
+  }
   const addButton = event.target.closest("[data-add]");
   if (addButton) {
     const id = addButton.dataset.add;
@@ -478,12 +713,26 @@ document.addEventListener("click", (event) => {
     return;
   }
 
+  const swatchButton = event.target.closest("[data-swatch]");
+  if (swatchButton) {
+    const group = swatchButton.parentElement;
+    group?.querySelectorAll("[data-swatch]").forEach((dot) => {
+      const selected = dot === swatchButton;
+      dot.classList.toggle("selected", selected);
+      dot.setAttribute("aria-pressed", String(selected));
+    });
+    return;
+  }
+
   const quantityButton = event.target.closest("[data-quantity]");
   if (quantityButton) {
     const id = quantityButton.dataset.quantity;
     const nextQuantity = (cart.get(id) || 0) + Number(quantityButton.dataset.change);
-    if (nextQuantity <= 0) cart.delete(id);
-    else if (nextQuantity <= 99 && nextQuantity <= (products.find((product) => product.id === id)?.stock || 0)) cart.set(id, nextQuantity);
+    if (nextQuantity < 1) {
+      showToast("Minimum quantity is 1. Use the remove icon to delete.");
+      return;
+    }
+    if (nextQuantity <= 99 && nextQuantity <= (products.find((product) => product.id === id)?.stock || 0)) cart.set(id, nextQuantity);
     else {
       showToast("The requested quantity is not currently in stock.");
       return;
@@ -536,6 +785,15 @@ document.getElementById("checkout-button").addEventListener("click", () => {
     form.elements.fullName.value = currentUser.name;
     form.elements.email.value = currentUser.email;
   }
+  const summaryEl = document.getElementById("checkout-items-summary");
+  if (summaryEl) {
+    const entries = [...cart.entries()].filter(([, quantity]) => quantity > 0);
+    const itemsList = entries.map(([id, quantity]) => {
+      const product = products.find((item) => item.id === id);
+      return `<span>${escapeHtml(product?.name || id)} × ${quantity}</span><strong>${currency((product?.price || 0) * quantity)}</strong>`;
+    }).join("");
+    summaryEl.innerHTML = `<div class="checkout-summary-title">Order summary (${entries.reduce((sum, [, qty]) => sum + qty, 0)} items${promoApplied ? " · NOVA10 applied" : ""})</div><div class="checkout-summary-lines">${itemsList}</div>`;
+  }
   document.getElementById("checkout-form").hidden = false;
   document.getElementById("order-confirmation").hidden = true;
   document.getElementById("checkout-dialog").showModal();
@@ -570,6 +828,7 @@ document.getElementById("checkout-form").addEventListener("submit", async (event
     promoApplied = false;
     renderCart();
     void saveCart();
+    void refreshCatalog().catch((refreshError) => console.error("Unable to refresh catalog after checkout.", refreshError));
   } catch (error) {
     errorMessage.textContent = error.message;
     errorMessage.hidden = false;
@@ -589,6 +848,11 @@ document.getElementById("track-order").addEventListener("click", async () => {
   } catch (error) {
     status.textContent = `Could not retrieve this order status. ${error.message}`;
   }
+});
+
+document.getElementById("view-orders-from-confirm").addEventListener("click", () => {
+  document.getElementById("checkout-dialog").close();
+  void showOrderHistory();
 });
 
 document.getElementById("newsletter-form").addEventListener("submit", async (event) => {
@@ -653,46 +917,19 @@ document.getElementById("wishlist-button").addEventListener("click", () => {
     showToast("Tap a heart on anything you love to save it here");
     return;
   }
-  wishlistOnly = !wishlistOnly;
-  activeCategory = "All";
-  searchTerm = "";
-  sortOrder = "featured";
-  maxPrice = Infinity;
-  document.getElementById("search-input").value = "";
-  document.getElementById("sort-select").value = sortOrder;
-  document.getElementById("price-filter").value = "all";
-  document.querySelectorAll(".category-item").forEach((item) => item.classList.toggle("selected", item.dataset.category === "All"));
-  renderProducts();
+  resetCatalogFilters({ wishlist: !wishlistOnly });
   showToast(wishlistOnly ? `Showing ${favorites.size} saved ${favorites.size === 1 ? "item" : "items"}` : "Showing all products");
-  document.getElementById("best-sellers").scrollIntoView({ behavior: "smooth" });
+  document.getElementById("catalog-toolbar").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 document.getElementById("view-all-deals").addEventListener("click", () => {
-  activeCategory = "All";
-  searchTerm = "";
-  wishlistOnly = false;
-  sortOrder = "featured";
-  maxPrice = Infinity;
-  document.getElementById("search-input").value = "";
-  document.getElementById("sort-select").value = sortOrder;
-  document.getElementById("price-filter").value = "all";
-  document.querySelectorAll(".category-item").forEach((item) => item.classList.toggle("selected", item.dataset.category === "All"));
-  renderProducts();
-  document.getElementById("best-sellers").scrollIntoView({ behavior: "smooth" });
+  resetCatalogFilters();
+  document.getElementById("catalog-toolbar").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 document.getElementById("view-all-recommended").addEventListener("click", () => {
-  activeCategory = "All";
-  searchTerm = "";
-  wishlistOnly = false;
-  sortOrder = "featured";
-  maxPrice = Infinity;
-  document.getElementById("search-input").value = "";
-  document.getElementById("sort-select").value = sortOrder;
-  document.getElementById("price-filter").value = "all";
-  document.querySelectorAll(".category-item").forEach((item) => item.classList.toggle("selected", item.dataset.category === "All"));
-  renderProducts();
-  document.getElementById("new-arrivals").scrollIntoView({ behavior: "smooth" });
+  resetCatalogFilters();
+  document.getElementById("catalog-toolbar").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
 document.getElementById("mobile-menu").addEventListener("click", () => document.body.classList.toggle("menu-open"));
@@ -779,8 +1016,7 @@ document.getElementById("admin-products").addEventListener("click", async (event
       body: JSON.stringify({ ...product, active: product.active === false })
     });
     await readJsonResponse(response);
-    products = await readJsonResponse(await fetch("/api/products"));
-    renderProducts();
+    await refreshCatalog();
     await loadAdminDashboard();
   } catch (error) {
     document.getElementById("admin-message").textContent = `Product could not be updated. ${error.message}`;
@@ -790,14 +1026,19 @@ document.getElementById("admin-products").addEventListener("click", async (event
 document.getElementById("admin-orders").addEventListener("change", async (event) => {
   const select = event.target.closest("[data-order-status]");
   if (!select) return;
+  const previousStatus = select.dataset.previousStatus || select.value;
   try {
     await readJsonResponse(await fetch(`/api/admin/orders/${encodeURIComponent(select.dataset.orderStatus)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: select.value })
     }));
+    select.dataset.previousStatus = select.value;
+    await refreshCatalog();
+    await loadAdminDashboard();
     document.getElementById("admin-message").textContent = "Order status updated.";
   } catch (error) {
+    select.value = previousStatus;
     document.getElementById("admin-message").textContent = `Order status could not be updated. ${error.message}`;
   }
 });
@@ -829,15 +1070,7 @@ document.getElementById("admin-product-form").addEventListener("submit", async (
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(product)
     }));
-    if (result.product) {
-      const position = products.findIndex((item) => item.id === result.product.id);
-      if (position === -1) products.push(result.product);
-      else products[position] = result.product;
-    } else {
-      const refreshed = await readJsonResponse(await fetch("/api/products"));
-      products = refreshed;
-    }
-    renderProducts();
+    await refreshCatalog();
     form.hidden = true;
     await loadAdminDashboard();
     showToast(editingProductId ? "Product updated." : "Product added.");
@@ -860,22 +1093,194 @@ async function showOrderHistory() {
     const { orders } = await readJsonResponse(await fetch("/api/orders"));
     if (!Array.isArray(orders)) throw new Error("The order history response is invalid.");
     if (orders.length === 0) {
-      message.textContent = "No orders have been placed from this browser yet.";
+      message.textContent = currentUser
+        ? "No orders have been placed on this account yet."
+        : "No orders have been placed from this browser yet.";
       return;
     }
     message.textContent = `${orders.length} recent ${orders.length === 1 ? "order" : "orders"}`;
     list.innerHTML = orders.map((order) => {
       const itemCount = order.items.reduce((total, item) => total + item.quantity, 0);
       const created = new Date(order.createdAt).toLocaleDateString("en-IN", { dateStyle: "medium" });
+      const itemsText = order.items.map((item) => `${item.name} × ${item.quantity}`).join(", ");
       return `<article class="order-history-item">
-        <div><strong>${escapeHtml(order.orderNumber)}</strong><span>${escapeHtml(created)} · ${itemCount} ${itemCount === 1 ? "item" : "items"}</span></div>
-        <div><strong>${currency(order.total)}</strong><span>${escapeHtml(order.status.replaceAll("_", " "))} · Payment ${escapeHtml(order.paymentStatus.replaceAll("_", " "))}</span></div>
+        <div><strong>${escapeHtml(order.orderNumber)}</strong><span>${escapeHtml(created)} · ${itemCount} ${itemCount === 1 ? "item" : "items"}</span><span>${escapeHtml(itemsText)}</span></div>
+        <div><strong>${currency(order.total)}</strong><span class="order-status-badge status-${escapeHtml(order.status)}">${escapeHtml(order.status.replaceAll("_", " "))}</span><span>Payment ${escapeHtml(order.paymentStatus.replaceAll("_", " "))}</span></div>
       </article>`;
     }).join("");
   } catch (error) {
     message.textContent = `Order history is unavailable. ${error.message}`;
   }
 }
+
+function setHeroSlide(index) {
+  const slide = heroSlides[index];
+  if (!slide) return;
+  activeHeroSlide = index;
+  document.getElementById("hero-kicker").innerHTML = `<span></span> ${escapeHtml(slide.kicker)}`;
+  document.getElementById("hero-title").innerHTML = slide.titleHtml;
+  document.getElementById("hero-description").textContent = slide.description;
+  const cta = document.getElementById("hero-cta");
+  cta.innerHTML = `${escapeHtml(slide.ctaText)} <span aria-hidden="true">↗</span>`;
+  cta.dataset.slideCategory = slide.category;
+  document.getElementById("hero-image").style.backgroundImage = `linear-gradient(90deg, rgba(118,83,190,.14), transparent 35%), url("${imageUrl(slide.image, 900)}")`;
+  document.querySelectorAll("#hero-pagination button").forEach((dot, dotIndex) => {
+    const current = dotIndex === index;
+    dot.classList.toggle("current", current);
+    dot.setAttribute("aria-selected", String(current));
+  });
+}
+
+function openInfoDialog(topicKey = "about") {
+  const key = Object.hasOwn(infoTopics, topicKey) ? topicKey : "about";
+  const topic = infoTopics[key];
+  document.getElementById("info-title").textContent = topic.title;
+  document.getElementById("info-body").innerHTML = topic.body;
+  document.querySelectorAll("#info-tabs button").forEach((tab) => {
+    const active = tab.dataset.infoTab === key;
+    tab.classList.toggle("active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
+  const dialog = document.getElementById("info-dialog");
+  if (!dialog.open) dialog.showModal();
+}
+
+function openNotificationsDialog() {
+  const dot = document.getElementById("notification-dot");
+  if (dot) dot.hidden = true;
+  const items = [
+    {
+      title: "10% off with NOVA10",
+      body: "Apply promo code NOVA10 inside your shopping bag to save 10% on any order.",
+      actionLabel: cart.size ? "Apply NOVA10" : "Browse deals",
+      actionType: cart.size ? "apply-promo" : "deals"
+    },
+    {
+      title: "Free delivery over ₹999",
+      body: "Orders of ₹999 or more unlock complimentary standard shipping automatically.",
+      actionLabel: "View bestsellers",
+      actionType: "bestsellers"
+    },
+    {
+      title: currentUser ? `Signed in as ${currentUser.name}` : "Save your order history",
+      body: currentUser
+        ? "Your orders are linked to your NovaShop account."
+        : "Sign in or create an account to keep your orders linked across sessions.",
+      actionLabel: currentUser ? "My orders" : "Sign in",
+      actionType: currentUser ? "orders" : "account"
+    }
+  ];
+  document.getElementById("notifications-list").innerHTML = items.map((item) => `<article class="notification-item">
+    <div><strong>${escapeHtml(item.title)}</strong><p>${escapeHtml(item.body)}</p></div>
+    <button type="button" class="admin-cancel" data-notification-action="${escapeHtml(item.actionType)}">${escapeHtml(item.actionLabel)}</button>
+  </article>`).join("");
+  const dialog = document.getElementById("notifications-dialog");
+  if (!dialog.open) dialog.showModal();
+}
+
+document.getElementById("brand-pills").addEventListener("click", (event) => {
+  const pill = event.target.closest("[data-brand-pill]");
+  if (!pill) return;
+  activeBrand = pill.dataset.brandPill;
+  wishlistOnly = false;
+  renderProducts();
+});
+
+document.getElementById("hero-pagination").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-slide]");
+  if (!button) return;
+  setHeroSlide(Number(button.dataset.slide));
+});
+
+let heroHovered = false;
+const heroSection = document.querySelector(".hero");
+heroSection?.addEventListener("mouseenter", () => { heroHovered = true; });
+heroSection?.addEventListener("mouseleave", () => { heroHovered = false; });
+setInterval(() => {
+  if (heroHovered || document.querySelector("dialog[open]")) return;
+  setHeroSlide((activeHeroSlide + 1) % heroSlides.length);
+}, 6500);
+
+document.getElementById("hero-cta").addEventListener("click", () => {
+  const category = document.getElementById("hero-cta").dataset.slideCategory || "All";
+  resetCatalogFilters({ category });
+});
+
+document.querySelectorAll("[data-campaign]").forEach((card) => {
+  card.addEventListener("click", () => {
+    const campaign = card.dataset.campaign;
+    if (campaign === "deals") resetCatalogFilters({ deals: true });
+    else if (campaign === "bestsellers") resetCatalogFilters({ sort: "bestsellers" });
+    else resetCatalogFilters();
+  });
+});
+
+document.querySelector(".sidebar-promo .promo-link").addEventListener("click", (event) => {
+  event.preventDefault();
+  document.body.classList.remove("menu-open");
+  resetCatalogFilters({ deals: true });
+  document.getElementById("catalog-toolbar").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+document.getElementById("notifications-button").addEventListener("click", openNotificationsDialog);
+document.getElementById("notifications-close").addEventListener("click", () => document.getElementById("notifications-dialog").close());
+document.getElementById("notifications-dialog").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+document.getElementById("notifications-list").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-notification-action]");
+  if (!button) return;
+  document.getElementById("notifications-dialog").close();
+  const action = button.dataset.notificationAction;
+  if (action === "apply-promo") {
+    document.getElementById("promo-code").value = "NOVA10";
+    document.getElementById("promo-form").requestSubmit();
+    showToast("NOVA10 applied to your bag");
+  } else if (action === "deals") {
+    resetCatalogFilters({ deals: true });
+    document.getElementById("catalog-toolbar").scrollIntoView({ behavior: "smooth", block: "start" });
+  } else if (action === "bestsellers") {
+    resetCatalogFilters({ sort: "bestsellers" });
+    document.getElementById("catalog-toolbar").scrollIntoView({ behavior: "smooth", block: "start" });
+  } else if (action === "orders") {
+    void showOrderHistory();
+  } else if (action === "account") {
+    document.getElementById("auth-error").hidden = true;
+    renderAccount();
+    document.getElementById("account-dialog").showModal();
+  }
+});
+
+document.getElementById("help-center-link").addEventListener("click", (event) => {
+  event.preventDefault();
+  document.body.classList.remove("menu-open");
+  openInfoDialog("contact");
+});
+document.querySelectorAll("[data-info-topic]").forEach((link) => {
+  link.addEventListener("click", (event) => {
+    event.preventDefault();
+    openInfoDialog(link.dataset.infoTopic);
+  });
+});
+document.getElementById("info-tabs").addEventListener("click", (event) => {
+  const tab = event.target.closest("[data-info-tab]");
+  if (tab) openInfoDialog(tab.dataset.infoTab);
+});
+document.getElementById("info-close").addEventListener("click", () => document.getElementById("info-dialog").close());
+document.getElementById("info-dialog").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) event.currentTarget.close();
+});
+
+document.addEventListener("click", (event) => {
+  if (document.body.classList.contains("menu-open") && !event.target.closest(".sidebar") && !event.target.closest("#mobile-menu")) {
+    document.body.classList.remove("menu-open");
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && document.body.classList.contains("menu-open")) {
+    document.body.classList.remove("menu-open");
+  }
+});
 
 document.getElementById("orders-close").addEventListener("click", () => document.getElementById("orders").close());
 document.getElementById("orders").addEventListener("click", (event) => {
@@ -885,28 +1290,55 @@ document.querySelectorAll(".nav-link").forEach((link) => {
   link.addEventListener("click", (event) => {
     document.body.classList.remove("menu-open");
     document.querySelectorAll(".nav-link").forEach((item) => item.classList.toggle("active", item === link));
-    if (link.dataset.nav === "My orders") {
+    const nav = link.dataset.nav;
+    if (nav === "My orders") {
       event.preventDefault();
       void showOrderHistory();
-    } else if (link.dataset.nav === "Account settings") {
+    } else if (nav === "Account settings") {
       event.preventDefault();
-      showToast("Guest checkout is available. Customer accounts are not enabled yet.");
-    } else if (link.dataset.nav === "Coupons") {
-      document.getElementById("promo-code").focus();
-    } else if (link.dataset.nav === "Wishlist") {
-      wishlistOnly = true;
-      activeCategory = "All";
-      searchTerm = "";
-      sortOrder = "featured";
-      maxPrice = Infinity;
-      document.getElementById("search-input").value = "";
-      document.getElementById("sort-select").value = sortOrder;
-      document.getElementById("price-filter").value = "all";
-      document.querySelectorAll(".category-item").forEach((item) => item.classList.toggle("selected", item.dataset.category === "All"));
-      renderProducts();
-    } else if (wishlistOnly) {
-      wishlistOnly = false;
-      renderProducts();
+      document.getElementById("auth-error").hidden = true;
+      renderAccount();
+      document.getElementById("account-dialog").showModal();
+    } else if (nav === "Coupons") {
+      event.preventDefault();
+      const promoInput = document.getElementById("promo-code");
+      if (!promoInput.value) promoInput.value = "NOVA10";
+      if (cart.size > 0) {
+        promoInput.scrollIntoView({ behavior: "smooth", block: "center" });
+        promoInput.focus();
+      } else {
+        showToast("Add items to your bag and use code NOVA10 for 10% off.");
+      }
+    } else if (nav === "Wishlist") {
+      event.preventDefault();
+      resetCatalogFilters({ wishlist: true });
+      document.getElementById("catalog-toolbar").scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (nav === "Deals") {
+      event.preventDefault();
+      resetCatalogFilters({ deals: true });
+      document.getElementById("catalog-toolbar").scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (nav === "Best sellers") {
+      event.preventDefault();
+      resetCatalogFilters({ sort: "bestsellers" });
+      document.getElementById("catalog-toolbar").scrollIntoView({ behavior: "smooth", block: "start" });
+    } else if (nav === "Brands") {
+      event.preventDefault();
+      resetCatalogFilters();
+      const brandSelect = document.getElementById("brand-filter");
+      document.getElementById("catalog-toolbar").scrollIntoView({ behavior: "smooth", block: "center" });
+      brandSelect?.focus();
+    } else if (nav === "New arrivals") {
+      event.preventDefault();
+      resetCatalogFilters();
+      document.getElementById("new-arrivals").scrollIntoView({ behavior: "smooth" });
+    } else if (nav === "Categories" || nav === "Collections") {
+      event.preventDefault();
+      resetCatalogFilters({ category: activeCategory });
+      document.getElementById("categories").scrollIntoView({ behavior: "smooth" });
+    } else if (nav === "Home") {
+      event.preventDefault();
+      resetCatalogFilters();
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   });
 });

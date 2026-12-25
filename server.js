@@ -124,7 +124,7 @@ app.get("/app.js", (_request, response) => response.sendFile(path.join(__dirname
 app.get("/styles.css", (_request, response) => response.sendFile(path.join(__dirname, "styles.css")));
 
 function productQueryOptions(query) {
-  const { q, category, maxPrice, sort, page, limit } = query;
+  const { q, category, brand, maxPrice, sort, page, limit } = query;
   const filter = { active: { $ne: false }, id: { $type: "string" } };
   if (q !== undefined) {
     if (typeof q !== "string" || q.length > 100) throw new ApiError(400, "Search must be 100 characters or fewer.");
@@ -135,6 +135,10 @@ function productQueryOptions(query) {
     if (typeof category !== "string" || category.length > 50) throw new ApiError(400, "Category is invalid.");
     if (category && category !== "All") filter.category = category;
   }
+  if (brand !== undefined) {
+    if (typeof brand !== "string" || brand.length > 100) throw new ApiError(400, "Brand is invalid.");
+    if (brand && brand !== "All") filter.brand = brand;
+  }
   if (maxPrice !== undefined) {
     const price = Number(maxPrice);
     if (!Number.isFinite(price) || price < 0) throw new ApiError(400, "Maximum price must be a non-negative number.");
@@ -142,6 +146,7 @@ function productQueryOptions(query) {
   }
   const sortOptions = {
     featured: {},
+    bestsellers: { reviews: -1, rating: -1 },
     "price-low": { price: 1 },
     "price-high": { price: -1 },
     rating: { rating: -1 }
@@ -328,14 +333,20 @@ app.get("/api/admin/overview", async (request, response, next) => {
     if (demoMode) {
       const products = demoStore.adminProducts();
       const orders = demoStore.adminOrders();
-      response.json({ productCount: products.filter((product) => product.active !== false).length, orderCount: orders.length, revenue: orders.reduce((sum, order) => sum + order.total, 0), orders: orders.slice(0, 10) });
+      const revenue = orders
+        .filter((order) => order.status !== "cancelled")
+        .reduce((sum, order) => sum + order.total, 0);
+      response.json({ productCount: products.filter((product) => product.active !== false).length, orderCount: orders.length, revenue, orders: orders.slice(0, 10) });
       return;
     }
     const database = await getAppDatabase();
     const [productCount, orderCount, revenueResult, orders] = await Promise.all([
       database.collection("products").countDocuments({ active: { $ne: false } }),
       database.collection("orders").countDocuments(),
-      database.collection("orders").aggregate([{ $group: { _id: null, total: { $sum: "$total" } } }]).toArray(),
+      database.collection("orders").aggregate([
+        { $match: { status: { $ne: "cancelled" } } },
+        { $group: { _id: null, total: { $sum: "$total" } } }
+      ]).toArray(),
       database.collection("orders").find({}, { projection: { _id: 0, orderNumber: 1, customer: 1, total: 1, status: 1, paymentStatus: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(10).toArray()
     ]);
     response.json({ productCount, orderCount, revenue: revenueResult[0]?.total || 0, orders });
@@ -521,6 +532,55 @@ app.get("/api/categories", async (_request, response, next) => {
       id: { $type: "string" }
     });
     response.json(categories);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/brands", async (_request, response, next) => {
+  try {
+    if (demoMode) {
+      response.json(demoStore.brands());
+      return;
+    }
+    const brands = await (await getAppDatabase()).collection("products").distinct("brand", {
+      active: { $ne: false },
+      id: { $type: "string" }
+    });
+    response.json(brands.sort());
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/deals", async (_request, response, next) => {
+  try {
+    if (demoMode) {
+      response.json(demoStore.deals());
+      return;
+    }
+    const deals = await (await getAppDatabase()).collection("products").find({
+      active: { $ne: false },
+      id: { $type: "string" },
+      $expr: { $gt: ["$oldPrice", "$price"] }
+    }, { projection: { _id: 0 } }).toArray();
+    response.json(deals);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/bestsellers", async (_request, response, next) => {
+  try {
+    if (demoMode) {
+      response.json(demoStore.bestsellers());
+      return;
+    }
+    const products = await (await getAppDatabase()).collection("products").find({
+      active: { $ne: false },
+      id: { $type: "string" }
+    }, { projection: { _id: 0 } }).sort({ reviews: -1, rating: -1 }).limit(12).toArray();
+    response.json(products);
   } catch (error) {
     next(error);
   }

@@ -26,22 +26,40 @@ function createDemoStore(sourceProducts, now = () => new Date()) {
       return [...new Set(products.filter((product) => product.active !== false).map((product) => product.category))];
     },
 
+    brands() {
+      return [...new Set(products.filter((product) => product.active !== false).map((product) => product.brand))].sort();
+    },
+
+    deals() {
+      return products.filter((product) => product.active !== false && product.price < product.oldPrice);
+    },
+
+    bestsellers(limit = 12) {
+      return products
+        .filter((product) => product.active !== false)
+        .sort((a, b) => b.reviews - a.reviews || Number(b.rating) - Number(a.rating))
+        .slice(0, limit);
+    },
+
     listProducts(options, response) {
       const { filter, q, sort, sortOptions, pageNumber, pageSize } = options;
       let result = products.filter((product) => {
         if (product.active === false) return false;
         if (filter.category && product.category !== filter.category) return false;
+        if (filter.brand && product.brand !== filter.brand) return false;
         if (filter.price && product.price > filter.price.$lte) return false;
         return !q || `${product.name} ${product.brand} ${product.category}`.toLowerCase().includes(q);
       });
-      const sortField = Object.keys(sortOptions[sort] || {})[0];
-      if (sortField) {
-        const direction = sortOptions[sort][sortField];
+      const sortEntries = Object.entries(sortOptions[sort] || {});
+      if (sortEntries.length) {
         result = [...result].sort((a, b) => {
-          const comparison = sortField === "rating"
-            ? Number(a[sortField]) - Number(b[sortField])
-            : a[sortField] - b[sortField];
-          return comparison * direction;
+          for (const [sortField, direction] of sortEntries) {
+            const comparison = sortField === "rating"
+              ? Number(a[sortField]) - Number(b[sortField])
+              : a[sortField] - b[sortField];
+            if (comparison !== 0) return comparison * direction;
+          }
+          return 0;
         });
       }
       if (pageSize !== undefined) {

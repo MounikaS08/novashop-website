@@ -99,7 +99,10 @@ All endpoints are same-origin under `/api`; CORS is not enabled.
 | `POST` | `/api/auth/logout` | Revoke the current account session. |
 | `GET` | `/api/auth/session` | Return the signed-in account, if any. |
 | `GET` | `/api/categories` | Active catalog category names. |
-| `GET` | `/api/products` | Product list. Optional `q`, `category`, `maxPrice`, `sort`, `page`, and `limit` query parameters; `limit` is capped at 50. Pagination details are returned in `X-Total-Count`, `X-Page`, and `X-Page-Size` headers. |
+| `GET` | `/api/brands` | Active catalog brand names. |
+| `GET` | `/api/deals` | Active products with a discounted current price. |
+| `GET` | `/api/bestsellers` | Up to 12 active products ranked by review count and rating. |
+| `GET` | `/api/products` | Product list. Optional `q`, `category`, `brand`, `maxPrice`, `sort`, `page`, and `limit` query parameters; `limit` is capped at 50. Pagination details are returned in `X-Total-Count`, `X-Page`, and `X-Page-Size` headers. |
 | `GET` | `/api/products/:id` | One active product by catalog id. |
 | `GET` | `/api/cart` | Current browser's cart. |
 | `PUT` | `/api/cart` | Validate and store `{ "items": { "product-id": quantity } }`. |
@@ -116,6 +119,7 @@ All endpoints are same-origin under `/api`; CORS is not enabled.
 
 - `configuration-required`: replace the template `MONGODB_URI` in the local `.env` file, set `NOVASHOP_DEMO_MODE=false`, then restart Node. MongoDB-backed requests remain unavailable until the database connects. To use the local demo instead, remove that setting or set `NOVASHOP_DEMO_MODE=true` outside production.
 - `configuration-invalid`: check that the Atlas URI scheme is `mongodb+srv://` or `mongodb://` and that placeholders are removed.
+- For an Atlas `mongodb+srv://` URI, omit any explicit `:port` after the cluster hostname; SRV records determine the port.
 - `disconnected`: check the Atlas cluster state, database username/password (URL-encode special characters), DNS/network access, and Atlas IP access list. Restart after fixing local environment settings.
 - Product list empty with a connected database: run `npm run import:products`.
 - Transactions unavailable: order creation requires a replica set; MongoDB Atlas clusters provide this, while a standalone local MongoDB may not.

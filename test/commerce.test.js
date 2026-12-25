@@ -24,6 +24,13 @@ const validOrder = {
 };
 
 test("MongoDB diagnostics identify common failures without exposing raw error details", () => {
+  const srvPortDiagnostic = diagnoseMongoFailure({
+    name: "MongoParseError",
+    message: "mongodb+srv URI cannot have port number"
+  });
+  assert.match(srvPortDiagnostic, /separated from the cluster hostname with @/i);
+  assert.match(srvPortDiagnostic, /omit any explicit port/i);
+
   const authDiagnostic = diagnoseMongoFailure({
     name: "MongoServerError",
     code: 18,
@@ -38,6 +45,7 @@ test("MongoDB diagnostics identify common failures without exposing raw error de
   });
   assert.match(networkDiagnostic, /Atlas|network/i);
   assert.doesNotMatch(networkDiagnostic, /cluster\.example\.mongodb\.net/i);
+  assert.doesNotMatch(srvPortDiagnostic, /mongodb\+srv URI cannot have port number/i);
 });
 
 test("validates and normalizes checkout input", () => {
@@ -101,10 +109,20 @@ test("local demo catalog, commerce flows, validation, and API 404 return safe JS
   const address = server.address();
   const baseUrl = `http://127.0.0.1:${address.port}`;
 
+  const fs = require("node:fs");
+  const path = require("node:path");
   const homepageResponse = await fetch(baseUrl);
   const homepage = await homepageResponse.text();
   assert.equal(homepageResponse.status, 200);
   assert.doesNotMatch(homepage, /data-mode-banner|Preview catalog/i);
+  assert.match(homepage, /id="brand-filter"/);
+  assert.match(homepage, /id="brand-pills"/);
+  assert.match(homepage, /id="db-status-pill"/);
+  assert.match(homepage, /id="shipping-progress-fill"/);
+  assert.match(homepage, /id="notifications-dialog"/);
+  assert.match(homepage, /id="info-dialog"/);
+  const clientScript = fs.readFileSync(path.join(__dirname, "..", "app.js"), "utf8");
+  assert.doesNotMatch(clientScript, /Customer accounts are not enabled yet/i);
 
   const healthResponse = await fetch(`${baseUrl}/api/health`);
   const health = await healthResponse.json();
@@ -120,6 +138,14 @@ test("local demo catalog, commerce flows, validation, and API 404 return safe JS
   const catalog = await catalogResponse.json();
   assert.equal(catalog.length, bundledProducts.length);
   assert.deepEqual((await (await fetch(`${baseUrl}/api/categories`)).json()).sort(), ["Accessories", "Beauty", "Fashion", "Home", "Tech"]);
+  const brands = await (await fetch(`${baseUrl}/api/brands`)).json();
+  assert.deepEqual(brands, [...new Set(bundledProducts.map((product) => product.brand))].sort());
+  const deals = await (await fetch(`${baseUrl}/api/deals`)).json();
+  assert.ok(deals.length > 0);
+  assert.ok(deals.every((product) => product.price < product.oldPrice));
+  const bestsellers = await (await fetch(`${baseUrl}/api/bestsellers`)).json();
+  assert.equal(bestsellers.length, 12);
+  assert.ok(bestsellers[0].reviews >= bestsellers.at(-1).reviews);
   assert.equal((await fetch(`${baseUrl}/api/products/sneakers`)).status, 200);
   assert.equal((await fetch(`${baseUrl}/api/cart`)).status, 200);
   assert.equal((await fetch(`${baseUrl}/api/orders`)).status, 200);
@@ -129,6 +155,10 @@ test("local demo catalog, commerce flows, validation, and API 404 return safe JS
   assert.equal(paginatedResponse.headers.get("x-total-count"), String(bundledProducts.length));
   assert.equal(paginatedProducts.length, 3);
   assert.deepEqual(paginatedProducts.map((product) => product.price), [...paginatedProducts.map((product) => product.price)].sort((a, b) => a - b));
+  const brandFiltered = await (await fetch(`${baseUrl}/api/products?brand=${encodeURIComponent("STUDIO NORTH")}`)).json();
+  assert.ok(brandFiltered.length > 0 && brandFiltered.every((product) => product.brand === "STUDIO NORTH"));
+  const bestsellerSorted = await (await fetch(`${baseUrl}/api/products?sort=bestsellers`)).json();
+  assert.ok(bestsellerSorted[0].reviews >= bestsellerSorted.at(-1).reviews);
   const invalidFilterResponse = await fetch(`${baseUrl}/api/products?sort=not-a-sort`);
   assert.equal(invalidFilterResponse.status, 400);
 
@@ -251,6 +281,17 @@ test("local demo catalog, commerce flows, validation, and API 404 return safe JS
   assert.equal(createdProductResponse.status, 201);
   const adminProductResponse = await fetch(`${baseUrl}/api/admin/products`, { headers: adminHeaders });
   assert.ok((await adminProductResponse.json()).products.some((product) => product.id === "admin-test-product"));
+  const editProductResponse = await fetch(`${baseUrl}/api/admin/products/admin-test-product`, {
+    method: "PATCH",
+    headers: { ...adminHeaders, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id: "admin-test-product", name: "Admin Updated Product", brand: "Nova", category: "Tech",
+      description: "Updated product description.", image: "photo-1234",
+      price: 1350, oldPrice: 1500, stock: 7, rating: 4.7, reviews: 3, badge: "-10%", colors: ["#7650d5"]
+    })
+  });
+  assert.equal(editProductResponse.status, 200);
+  assert.equal((await (await fetch(`${baseUrl}/api/products/admin-test-product`)).json()).name, "Admin Updated Product");
   const archiveResponse = await fetch(`${baseUrl}/api/admin/products/admin-test-product`, {
     method: "DELETE",
     headers: adminHeaders
@@ -278,6 +319,8 @@ test("local demo catalog, commerce flows, validation, and API 404 return safe JS
   assert.equal(cancellationResponse.status, 200);
   assert.equal((await (await fetch(`${baseUrl}/api/orders/${accountOrder.orderNumber}`, { headers: customerSessionHeaders })).json()).status, "cancelled");
   assert.equal((await (await fetch(`${baseUrl}/api/products/sneakers`)).json()).stock, 18);
+  const overviewAfterCancel = await (await fetch(`${baseUrl}/api/admin/overview`, { headers: adminHeaders })).json();
+  assert.equal(overviewAfterCancel.revenue, placedOrder.totals.total);
 
   const firstSubscription = await fetch(`${baseUrl}/api/newsletter`, {
     method: "POST",

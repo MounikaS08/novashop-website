@@ -23,6 +23,9 @@ function diagnoseMongoFailure(error) {
   const code = error?.code;
 
   if (error?.name === "MongoParseError") {
+    if (/mongodb\+srv URI cannot have port number/i.test(message)) {
+      return "MongoDB rejected the mongodb+srv host because it contains a colon. Verify credentials are separated from the cluster hostname with @, URL-encode special characters, and omit any explicit port.";
+    }
     return "MongoDB rejected the URI format. Check the mongodb:// or mongodb+srv:// scheme, hostname, and URL-encoded username/password.";
   }
   if (code === 18 || codeName === "AuthenticationFailed" || /authentication failed|auth failed|bad auth/.test(message)) {
