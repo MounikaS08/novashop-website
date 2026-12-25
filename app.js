@@ -260,13 +260,13 @@ function resetCatalogFilters({
 function renderDbStatusPill(health, isDemo) {
   const pill = document.getElementById("db-status-pill");
   if (!pill) return;
+  if (isStaticGitHubPages) {
+    pill.hidden = true;
+    return;
+  }
   pill.hidden = false;
   pill.classList.remove("is-connected", "is-demo", "is-offline");
-  if (isStaticGitHubPages) {
-    pill.classList.add("is-demo");
-    pill.innerHTML = '<i></i> Static preview';
-    pill.title = "GitHub Pages static preview (bundled catalog). Deploy on Render for live MongoDB.";
-  } else if (isDemo || health?.mode === "local-demo") {
+  if (isDemo || health?.mode === "local-demo") {
     pill.classList.add("is-demo");
     pill.innerHTML = '<i></i> Demo mode';
     pill.title = "Running with bundled sample data (local demo mode)";
@@ -308,8 +308,7 @@ async function initializeApp() {
         description: product.description || `${product.name} by ${product.brand}, selected for everyday quality and comfort.`
       }));
       const notice = document.getElementById("demo-mode-notice");
-      notice.textContent = `GitHub Pages preview: showing all ${products.length} products from bundled catalog. Cart, wishlist, search, and filters work in this browser. Deploy on Render for live MongoDB accounts and orders.`;
-      notice.hidden = false;
+      notice.hidden = true;
       renderDbStatusPill(null, true);
       catalogState = products.length ? "ready" : "empty";
       populateBrandFilter();
