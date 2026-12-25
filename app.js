@@ -36,6 +36,7 @@ document.querySelectorAll("[data-icon]").forEach((node) => {
 let products = [];
 let catalogState = "loading";
 let localDemo = false;
+const isStaticGitHubPages = window.location.hostname.endsWith(".github.io");
 const imageUrl = (id, width = 520) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${width}&q=82`;
 const currency = (amount) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount);
 function loadStoredValue(key, fallback) {
@@ -261,7 +262,11 @@ function renderDbStatusPill(health, isDemo) {
   if (!pill) return;
   pill.hidden = false;
   pill.classList.remove("is-connected", "is-demo", "is-offline");
-  if (isDemo || health?.mode === "local-demo") {
+  if (isStaticGitHubPages) {
+    pill.classList.add("is-demo");
+    pill.innerHTML = '<i></i> Static preview';
+    pill.title = "GitHub Pages static preview (bundled catalog). Deploy on Render for live MongoDB.";
+  } else if (isDemo || health?.mode === "local-demo") {
     pill.classList.add("is-demo");
     pill.innerHTML = '<i></i> Demo mode';
     pill.title = "Running with bundled sample data (local demo mode)";
@@ -292,27 +297,45 @@ async function refreshCatalog() {
 
 async function initializeApp() {
   try {
-    const [response, brandsResponse, healthResponse] = await Promise.all([
-      fetch("/api/products"),
-      fetch("/api/brands").catch(() => null),
-      fetch("/api/health").catch(() => null)
-    ]);
-    localDemo = response.headers.get("X-NovaShop-Mode") === "local-demo";
-    document.getElementById("demo-mode-notice").hidden = !localDemo;
-    const health = healthResponse ? await healthResponse.json().catch(() => null) : null;
-    renderDbStatusPill(health, localDemo);
-    products = await readJsonResponse(response);
-    if (!Array.isArray(products)) throw new Error("The product catalog response is invalid.");
-    if (products.length === 0) {
-      catalogState = "empty";
-      bestGrid.innerHTML = '<div class="empty-results">Your MongoDB catalog is empty. Import the catalog with <code>npm run import:products</code>, then refresh.</div>';
-      recommendedGrid.innerHTML = "";
-      document.getElementById("results-count").textContent = "No catalog products";
-      return;
+    if (isStaticGitHubPages) {
+      const response = await fetch("./products.json");
+      const sourceProducts = await readJsonResponse(response);
+      if (!Array.isArray(sourceProducts)) throw new Error("The bundled catalog file is invalid.");
+      localDemo = true;
+      products = sourceProducts.map((product) => ({
+        ...product,
+        stock: Number.isInteger(product.stock) ? product.stock : 20,
+        description: product.description || `${product.name} by ${product.brand}, selected for everyday quality and comfort.`
+      }));
+      const notice = document.getElementById("demo-mode-notice");
+      notice.textContent = `GitHub Pages preview: showing all ${products.length} products from bundled catalog. Cart, wishlist, search, and filters work in this browser. Deploy on Render for live MongoDB accounts and orders.`;
+      notice.hidden = false;
+      renderDbStatusPill(null, true);
+      catalogState = products.length ? "ready" : "empty";
+      populateBrandFilter();
+    } else {
+      const [response, brandsResponse, healthResponse] = await Promise.all([
+        fetch("/api/products"),
+        fetch("/api/brands").catch(() => null),
+        fetch("/api/health").catch(() => null)
+      ]);
+      localDemo = response.headers.get("X-NovaShop-Mode") === "local-demo";
+      document.getElementById("demo-mode-notice").hidden = !localDemo;
+      const health = healthResponse ? await healthResponse.json().catch(() => null) : null;
+      renderDbStatusPill(health, localDemo);
+      products = await readJsonResponse(response);
+      if (!Array.isArray(products)) throw new Error("The product catalog response is invalid.");
+      if (products.length === 0) {
+        catalogState = "empty";
+        bestGrid.innerHTML = '<div class="empty-results">Your MongoDB catalog is empty. Import the catalog with <code>npm run import:products</code>, then refresh.</div>';
+        recommendedGrid.innerHTML = "";
+        document.getElementById("results-count").textContent = "No catalog products";
+        return;
+      }
+      catalogState = "ready";
+      const brandList = brandsResponse?.ok ? await brandsResponse.json().catch(() => null) : null;
+      populateBrandFilter(brandList);
     }
-    catalogState = "ready";
-    const brandList = brandsResponse?.ok ? await brandsResponse.json().catch(() => null) : null;
-    populateBrandFilter(brandList);
   } catch (error) {
     catalogState = "unavailable";
     console.error("Unable to load the product catalog.", error);
@@ -395,6 +418,10 @@ function renderAccount() {
 }
 
 async function initializeAccount() {
+  if (isStaticGitHubPages) {
+    document.getElementById("account-status").textContent = "Preview mode";
+    return;
+  }
   try {
     const result = await readJsonResponse(await fetch("/api/auth/session"));
     currentUser = result.user;
@@ -618,8 +645,10 @@ async function showQuickView(productId) {
   content.innerHTML = '<p class="quick-view-loading" role="status">Loading product details…</p>';
   if (!dialog.open) dialog.showModal();
   try {
-    const response = await fetch(`/api/products/${encodeURIComponent(productId)}`);
-    const product = await readJsonResponse(response);
+    const product = isStaticGitHubPages
+      ? products.find((item) => item.id === productId)
+      : await readJsonResponse(await fetch(`/api/products/${encodeURIComponent(productId)}`));
+    if (!product) throw new Error("Product not found.");
     if (activeQuickProductId !== productId) return;
     const colors = (Array.isArray(product.colors) ? product.colors : [])
       .filter((color) => /^#[\da-f]{3,8}$/i.test(color))
@@ -805,6 +834,11 @@ document.getElementById("checkout-form").addEventListener("submit", async (event
   const submitButton = form.querySelector('button[type="submit"]');
   const errorMessage = document.getElementById("checkout-error");
   errorMessage.hidden = true;
+  if (isStaticGitHubPages) {
+    errorMessage.textContent = "This GitHub Pages link is a static preview. Deploy on Render to save real orders in MongoDB.";
+    errorMessage.hidden = false;
+    return;
+  }
   submitButton.disabled = true;
   submitButton.textContent = "Placing your order…";
   const customer = Object.fromEntries(new FormData(form).entries());
